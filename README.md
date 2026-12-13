@@ -32,7 +32,7 @@ order yourself in your own broker app (5paisa, Zerodha, Groww, anyone).
 Copy the skill folders into your skills directory:
 
 ```bash
-git clone <your-github-repo-url>
+git clone https://github.com/aashish2202/india-stock-day-trading-skills.git
 cp -r india-stock-day-trading-skills/india-* ~/.claude/skills/
 ```
 
