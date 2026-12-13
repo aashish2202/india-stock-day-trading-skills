@@ -33,6 +33,7 @@ Copy the skill folders into your skills directory:
 
 ```bash
 git clone https://github.com/aashish2202/india-stock-day-trading-skills.git
+mkdir -p ~/.claude/skills
 cp -r india-stock-day-trading-skills/india-* ~/.claude/skills/
 ```
 
