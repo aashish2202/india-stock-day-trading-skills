@@ -37,8 +37,9 @@ python3 "${CLAUDE_SKILL_DIR}/entry.py" check TCS --or-minutes 15 --min-volume-x 
 
 Flags: `--setup orb|level` (default orb), `--level PRICE` (Rs, required for
 the level setup), `--or-minutes N` (default 15), `--min-volume-x X`,
-`--write`, `--json`. Exit code 0 only when triggered in a live session, 1
-otherwise (including a last-session trigger shown while the market is shut).
+`--write`, `--json`. Exit code 0 for every completed check - triggered,
+waiting, expired and market-closed are all normal outcomes; nonzero only
+for real errors (bad arguments, or the symbol failing to fetch).
 
 ## What it reads and writes
 

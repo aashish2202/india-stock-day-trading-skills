@@ -82,7 +82,12 @@ demand when writing.
   per share. Other multiples like `1.5R` also work. Or `price:X`.
 
 Rounding: the stop rounds DOWN to the Rs 0.05 tick, so rounding never
-shrinks the planned risk. The target rounds to the nearest tick.
+shrinks the planned risk. The target rounds to the nearest tick. When
+tick rounding changes the entry, stop or target, a note line says so
+(e.g. `note: entry 31.12 rounded to tick 31.10`), also saved as
+`rounding_notes` in plan.json. `--setup NAME` labels the plan; the
+default is `opening-range-breakout` only when opening-range data is
+given, otherwise `manual-plan`.
 
 Refused, with the reason printed and no plan written:
 

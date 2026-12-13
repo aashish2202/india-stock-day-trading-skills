@@ -37,8 +37,9 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --symbols RELIANCE,SBIN --or-minutes 1
 
 Flags: `--symbols A,B,C`, `--limit N`, `--min-price` (Rs, default 20),
 `--min-volume` (default 100000), `--or-minutes` (orb only, default 15),
-`--no-write`, `--json`. Exit code 0 when at least one hit was found, 1 when
-nothing matched or the scan could not run.
+`--no-write`, `--json`. Exit code 0 for a completed scan, hits or not
+(no hits / no ORB triggers is normal); nonzero only for real errors (bad
+arguments, or every symbol failing to fetch).
 
 ## What it reads and writes
 
@@ -64,8 +65,11 @@ daily closes:
 | `bull_flag` | proxy: a 5-close rise of at least 8% (the pole), then a tight 3-5 close pullback inside a 4% band, last close holding at least 94% of the pole top and above the 20-day average |
 
 Hits print grouped by setup with price, date, RSI, 20-day average and average
-volume. The default universe is a built-in Nifty 50 list; index membership
-changes a few times a year, so treat it as approximate and pass `--symbols`
+volume. Non-hit symbols get a diagnostics table (price, RSI14, % vs the
+20-day average, last volume vs the 20-day average), and liquidity-filtered
+symbols are named with their reason, e.g. `filtered: MASFIN 20d avg volume
+75,209 below floor 100,000`. The default universe is a built-in Nifty 50
+list; index membership changes a few times a year, so treat it as approximate and pass `--symbols`
 when you need an exact list.
 
 ## The opening-range scan (during the session)

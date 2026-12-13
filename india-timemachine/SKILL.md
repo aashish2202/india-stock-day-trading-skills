@@ -92,11 +92,17 @@ History check:
   average R. A rule that rarely fires, or fires and mostly stops out,
   is telling you something.
 
-Verdict: one line comparing the target-first share of resolved replays
-against the breakeven hit rate for the reward:risk (for 2R, breakeven
-is 33.3%). It reads strongly toward stop, toward stop, roughly fair,
-toward target, or strongly toward target. Treat "roughly fair" as what
-it is: after costs, fair is losing.
+Verdict: one line with the full math - target-first %, stop-first %,
+neither %, and the conditional target-vs-stop share among resolved
+replays only, against the breakeven hit rate for the reward:risk (for
+2R, breakeven is 33.3%). When neither dominates (>70% of replays), the
+verdict leads with that - most replays resolve neither way by close
+and the target/stop odds are small - instead of calling the plan
+strongly toward stop from the resolved minority alone; judge it then
+mainly on the neither outcome and average R. Otherwise it reads
+strongly toward stop, toward stop, roughly fair, toward target, or
+strongly toward target. Treat "roughly fair" as what it is: after
+costs, fair is losing.
 
 ## When it cannot run
 

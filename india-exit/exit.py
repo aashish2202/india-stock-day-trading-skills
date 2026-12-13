@@ -55,6 +55,14 @@ def round_tick(price, tick=TICK):
     return round(math.floor(price / tick + 0.5 + 1e-9) * tick, 2)
 
 
+def rounding_note(label, raw, rounded):
+    """'note: entry 31.12 rounded to tick 31.10', or None when tick
+    rounding did not change the price at paisa precision."""
+    if round(raw, 2) == round(rounded, 2):
+        return None
+    return "note: %s %.2f rounded to tick %.2f" % (label, raw, rounded)
+
+
 def yahoo_symbol(symbol):
     """RELIANCE -> RELIANCE.NS. A symbol that already carries a dot suffix
     (RELIANCE.NS, or a BSE name like 500325.BO) passes through unchanged."""
@@ -168,7 +176,12 @@ def resolve_inputs(args):
     or_low = args.or_low if args.or_low is not None else _first(
         saved, ["or_low", "opening_range_low", "range_low"])
     entry_time = args.entry_time or _first(saved, ["entry_time", "time", "trigger_time"])
-    setup = args.setup or _first(saved, ["setup"]) or "opening-range-breakout"
+    # Only call it an opening-range breakout when opening-range data
+    # (flags or entry.json) is actually part of the plan; a plain
+    # hand-made plan is a manual plan, not a breakout by default.
+    has_or = or_high is not None or or_low is not None
+    setup = args.setup or _first(saved, ["setup"]) or (
+        "opening-range-breakout" if has_or else "manual-plan")
     return {
         "symbol": symbol,
         "entry": float(entry) if entry is not None else None,
@@ -259,6 +272,10 @@ def cmd_plan(args):
         return refuse("no entry price for %s. Pass --entry PRICE, or write "
                       "trader-in/entry.json first." % plain_symbol(symbol))
     symbol = plain_symbol(symbol)
+    notes = []
+    note = rounding_note("entry", entry, round_tick(entry))
+    if note:
+        notes.append(note)
     entry = round_tick(entry)
 
     # Flat-by must sit inside the NSE session.
@@ -277,6 +294,9 @@ def cmd_plan(args):
     except ValueError as exc:
         return refuse(str(exc))
     stop = round_down_tick(raw_stop)
+    note = rounding_note("stop", raw_stop, stop)
+    if note:
+        notes.append(note)
 
     if stop >= entry:
         return refuse(
@@ -297,6 +317,9 @@ def cmd_plan(args):
     except ValueError as exc:
         return refuse(str(exc))
     target = round_tick(raw_target)
+    note = rounding_note("target", raw_target, target)
+    if note:
+        notes.append(note)
     if target <= entry:
         return refuse(
             "target Rs %.2f (%s) is at or below the entry Rs %.2f. A long "
@@ -330,6 +353,8 @@ def cmd_plan(args):
         plan["or_low"] = round_tick(inputs["or_low"])
     if inputs["entry_time"]:
         plan["entry_time"] = inputs["entry_time"]
+    if notes:
+        plan["rounding_notes"] = notes
 
     if args.json:
         print(json.dumps(plan, indent=2))
@@ -346,6 +371,8 @@ def cmd_plan(args):
         print("  Flat by      %s IST (square off, win or lose; NSE closes %s IST)"
               % (flat_by, SESSION_CLOSE))
         print("  Setup        %s" % inputs["setup"])
+        for note in notes:
+            print("  " + note)
         print("Reminder: a stop is a plan, not a guarantee. A gap or a fast "
               "market can fill past it.")
 
@@ -387,7 +414,10 @@ def build_parser():
     plan.add_argument("--flat-by", default=DEFAULT_FLAT_BY,
                       help="square-off time IST, HH:MM (default 15:20)")
     plan.add_argument("--entry-time", help="entry time IST, e.g. 10:15, stored in the plan")
-    plan.add_argument("--setup", help="setup name stored in the plan")
+    plan.add_argument("--setup",
+                      help="setup name stored in the plan (default: "
+                           "opening-range-breakout when opening-range data "
+                           "is given, else manual-plan)")
     plan.add_argument("--force", action="store_true",
                       help="allow a stop tighter than 0.2%% of entry")
     plan.add_argument("--write", action="store_true",

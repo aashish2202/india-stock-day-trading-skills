@@ -53,7 +53,7 @@ The tools need Python 3.8 or newer. Nothing to pip install, no API keys.
 | `/india-exit` | Exit Planner | Sets your stop and your target before you enter, so you know when to get out. |
 | `/india-timemachine` | Time Machine | Replays every possible outcome of a trade before you risk a rupee: 10,000 simulated sessions plus every past time the setup fired. |
 | `/india-risk` | Risk Manager | Checks every trade against your limits and stops anything over them. |
-| `/india-budget` | Budget Manager | Sizes every position to your budget and max loss, with estimated Indian intraday charges and the breakeven move. |
+| `/india-budget` | Budget Manager | Sizes every position to your budget and max loss, with estimated Indian charges (intraday, or delivery with `--delivery`) and the breakeven move. |
 | `/india-broker` | Order Ticket | Renders the order as a plain ticket and records your yes word for word. Never talks to a broker; you place the order yourself. |
 | `/india-alerts` | Price Alerts | Rings when a price, a stop, a target or the opening bell hits. |
 | `/india-analyst` | Results Analyst | Reads quarterly results and key stats and sums up what changed. |
@@ -88,9 +88,10 @@ each skill reads what the last one wrote:
   add Yahoo's `.NS` suffix. Add `.BO` yourself for BSE.
 - **Tick size:** Rs 0.05. Stops round down to the tick.
 - **Charges are real money:** the budget skill estimates brokerage, STT
-  (0.025% sell side intraday), NSE transaction charge, SEBI fee, stamp
-  duty and GST, and tells you the breakeven move before you enter.
-  Estimates only; your contract note is the truth.
+  (0.025% sell side intraday; 0.1% both sides with `--delivery`), NSE
+  transaction charge, SEBI fee, stamp duty and GST, and tells you the
+  breakeven move before you enter. Estimates only; your contract note
+  is the truth.
 - **Circuit limits:** Indian stocks have price bands. A stop beyond the
   band may never fill; the risk skill warns when a stop looks unrealistic.
 - **Data honesty:** Yahoo data is free and can lag. NSE's public deal and
@@ -121,9 +122,21 @@ python3 -m unittest discover tests
 ```
 
 Unit tests cover the pure functions (RSI, charge estimates, tick
-rounding). The live tools were each run against real NSE symbols
-(RELIANCE, TCS, SBIN, BEL) during development, including weekend
-market-closed handling.
+rounding, staleness warnings, verdict wording). The live tools were
+each run against real NSE symbols (RELIANCE, TCS, SBIN, BEL) during
+development, including weekend market-closed handling.
+
+## Changelog
+
+- **v1.1 (13 Dec 2026)** - fixes from a live dry run on NBCC/IOB:
+  analyst warns loudly when Yahoo quarterly data is stale, gappy, or
+  missing net income; timemachine verdict leads with the neither
+  outcome when most replays resolve neither way, with full odds;
+  scanner prints a non-hit diagnostics table and names
+  liquidity-filtered symbols; exit planner notes tick rounding and
+  defaults manual plans to `manual-plan` setup; budget gains
+  `--delivery` charges; scanner/entry exit 0 on no-hit and
+  market-closed (normal outcomes).
 
 ## License
 

@@ -42,8 +42,9 @@ States printed:
 
 --write saves trader-in/entry.json in the current working directory (symbol,
 setup, status, entry price, trigger time, opening range). --json also prints
-the JSON. Exit code 0 only when triggered in a live session, 1 otherwise
-(including a last-session trigger shown while the market is closed).
+the JSON. Exit code 0 for every completed check - triggered, waiting,
+expired and market-closed are all normal outcomes; nonzero only for real
+errors (bad arguments, or the symbol failing to fetch).
 
 This tool never places orders. Most day traders lose money; a setup is not
 a prediction, and a clean signal does not change that.
@@ -383,7 +384,9 @@ def run_check(args, now):
             json.dump(payload, handle, indent=2)
             handle.write("\n")
         print("Wrote %s." % path)
-    return 0 if status == "triggered" else 1
+    # Triggered, waiting, expired and market-closed are all normal
+    # outcomes of a completed check; only real errors exit nonzero.
+    return 0
 
 
 def main(argv=None):
@@ -407,6 +410,12 @@ def main(argv=None):
                        help="save trader-in/entry.json")
     check.add_argument("--json", action="store_true", help="also print JSON")
     args = parser.parse_args(argv)
+    if args.or_minutes < 1:
+        parser.error("--or-minutes must be at least 1")
+    if args.level is not None and args.level <= 0:
+        parser.error("--level must be a positive price")
+    if args.min_volume_x is not None and args.min_volume_x <= 0:
+        parser.error("--min-volume-x must be positive")
     now = datetime.datetime.now(IST)
     return run_check(args, now)
 

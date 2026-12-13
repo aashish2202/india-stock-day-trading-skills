@@ -143,6 +143,94 @@ def fiscal_label(end_date_str):
     return "Q%d FY%02d" % (quarter, fy_end_year % 100)
 
 
+def _as_date(value):
+    """Coerce a date/datetime/'YYYY-MM-DD' string to a date, or None."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if hasattr(value, "year") and hasattr(value, "month"):
+        return value  # already a date
+    try:
+        return datetime.strptime(str(value).strip(), "%Y-%m-%d").date()
+    except (ValueError, TypeError):
+        return None
+
+
+def staleness_warnings(quarters, today):
+    """Loud warnings when Yahoo's quarterly table cannot be trusted as
+    current. Pure helper (no I/O) so it is unit-testable.
+
+    quarters: list of dicts as built by parse_quarters (newest first,
+    each with 'period_end' as 'YYYY-MM-DD' or None and
+    'net_income_inr' as a number or None).
+    today: a date, datetime, or 'YYYY-MM-DD' string.
+
+    Returns a list of strings, each starting with 'WARNING:'; empty when
+    the table looks fresh and complete. Fires when:
+      - the latest quarter ended more than ~9 months before today
+        (Yahoo sometimes serves years-old quarters for a listing while
+        key stats stay current - the table must not be read as the
+        company's current results);
+      - consecutive quarters are more than ~4 months apart (a quarter
+        is missing from the sequence, so QoQ/TTM maths is broken);
+      - net income is n/a for the latest quarter.
+    """
+    warnings = []
+    today = _as_date(today)
+    if not quarters:
+        return ["WARNING: no quarterly results in the Yahoo payload at "
+                "all - check the NSE/BSE results filing for current "
+                "results."]
+    dated = []
+    for entry in quarters:
+        end = _as_date(entry.get("period_end"))
+        if end is not None:
+            dated.append((end, entry))
+    dated.sort(key=lambda pair: pair[0], reverse=True)  # newest first
+
+    if not dated:
+        warnings.append(
+            "WARNING: quarterly rows carry no readable period-end dates, "
+            "so their age cannot be checked - do not treat this table "
+            "as current results; verify on the NSE/BSE filing.")
+    elif today is not None:
+        latest_end, _latest = dated[0]
+        age_days = (today - latest_end).days
+        if age_days > 270:  # ~9 months
+            warnings.append(
+                "WARNING: quarterly data is STALE - the latest quarter "
+                "in this table ended %s, about %.1f months ago. This is "
+                "likely a Yahoo data gap for this listing, not the "
+                "company's current results: do NOT use this table (or "
+                "the TTM totals derived from it) for current results. "
+                "Key stats below may still be current, but check the "
+                "latest results on the NSE/BSE filing."
+                % (latest_end.isoformat(), age_days / 30.44))
+
+    for (newer_end, _newer), (older_end, _older) in zip(dated, dated[1:]):
+        gap_days = (newer_end - older_end).days
+        if gap_days > 122:  # ~4 months; a normal quarter step is ~90
+            warnings.append(
+                "WARNING: a quarter appears to be MISSING between %s "
+                "and %s (gap of %d days, about %.1f months, where one "
+                "quarter step should be about 3 months). QoQ changes "
+                "and TTM totals across that gap are not what they "
+                "look like - verify the sequence on the NSE/BSE filing."
+                % (older_end.isoformat(), newer_end.isoformat(),
+                   gap_days, gap_days / 30.44))
+
+    latest_entry = dated[0][1] if dated else quarters[0]
+    if latest_entry.get("net_income_inr") is None:
+        warnings.append(
+            "WARNING: net income is n/a for the latest quarter (%s) - "
+            "Yahoo left it empty for this listing, so the latest "
+            "profit, net margin and TTM net income cannot be read "
+            "from this table; check the NSE/BSE results filing."
+            % (latest_entry.get("period_end") or "period end unknown"))
+    return warnings
+
+
 def ist_now():
     return datetime.now(IST).strftime("%Y-%m-%d %H:%M IST")
 
@@ -399,6 +487,7 @@ def parse_fundamentals(result, quarter_limit):
         "last_price_inr": raw_value(price.get("regularMarketPrice")),
         "price_time_ist": ist_from_epoch(price.get("regularMarketTime")),
         "quarters": quarters,
+        "warnings": staleness_warnings(quarters, datetime.now(IST).date()),
         "quarters_available_from_yahoo": quarters_available,
         "ttm": ttm(quarters_available, quarters),
         "annual": annual,
@@ -609,6 +698,13 @@ def render_fundamentals(entry):
                      % (nxt["date"], " (estimate)" if nxt["is_estimate"] else ""))
     else:
         lines.append("  Next results: unknown (Yahoo calendarEvents gave no date)")
+
+    warnings = f.get("warnings")
+    if warnings is None:  # payload built before warnings existed
+        warnings = staleness_warnings(f["quarters"],
+                                      datetime.now(IST).date())
+    for warning in warnings:
+        lines.append(warning)
 
     lines.append("")
     lines.append("  Quarterly results (Yahoo incomeStatementHistoryQuarterly; "

@@ -88,6 +88,13 @@ Sample symbols that work: `RELIANCE`, `TCS`, `SBIN`, `BEL`.
   reported revenue/earnings growth (labelled as Yahoo's, period
   unstated), the latest quarter vs the previous quarter with a
   seasonality warning, and the last full year vs the year before.
+- **Stale or gappy quarters get a loud `WARNING:`.** If the latest
+  quarter is over ~9 months old (a Yahoo data gap for that listing),
+  a quarter is missing from the sequence, or latest net income is
+  `n/a`, the tool warns up top: do not use that table (or its TTM) as
+  current results, though key stats may still be current - check the
+  NSE/BSE filing. Repeat the warning when summarising; never present
+  stale quarters as the latest results.
 - **Standalone vs consolidated is unstated.** Yahoo aggregates these
   numbers and does not say which basis they are on. For banks and NBFCs
   "revenue" is not comparable with non-financial companies. Before

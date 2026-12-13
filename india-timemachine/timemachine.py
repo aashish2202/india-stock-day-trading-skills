@@ -97,27 +97,72 @@ def percentile(sorted_values, pct):
     return sorted_values[index]
 
 
+def verdict_text(target_pct, stop_pct, neither_pct, r_multiple=None):
+    """One honest verdict line from the three outcome percentages.
+
+    Pure helper (no I/O) so it is unit-testable. Always carries the
+    full math: target-first %, stop-first %, neither %, and the
+    conditional odds among resolved replays only (target vs stop
+    share of the replays that reached either level).
+
+    When neither dominates (>70% of replays), the verdict leads with
+    that fact - most replays resolve neither way by close and the
+    target/stop odds are small - instead of calling the plan
+    "strongly toward stop" (or target) from the small resolved
+    minority alone. The resolved-only comparison against the
+    breakeven share for the R multiple is still shown, labelled as
+    conditional, when r_multiple is given.
+    """
+    resolved_pct = target_pct + stop_pct
+    math_bits = ("target first %.1f%%, stop first %.1f%%, neither %.1f%% "
+                 "of all replays" % (target_pct, stop_pct, neither_pct))
+    if resolved_pct <= 0:
+        return ("unresolved - no replay reached either level by close "
+                "(%s), so there is nothing to judge" % math_bits)
+    target_share = target_pct / resolved_pct * 100.0
+    stop_share = stop_pct / resolved_pct * 100.0
+    conditional = ("among the %.1f%% of replays that resolved, target "
+                   "printed first %.1f%% of the time vs stop %.1f%%"
+                   % (resolved_pct, target_share, stop_share))
+    breakeven_bit = ""
+    label = None
+    if r_multiple:
+        breakeven = 100.0 / (1.0 + r_multiple)
+        breakeven_bit = ("; breakeven for %.2fR is %.1f%% of resolved "
+                         "replays" % (r_multiple, breakeven))
+        diff = target_share - breakeven
+        if diff >= 15:
+            label = "strongly toward target"
+        elif diff >= 5:
+            label = "toward target"
+        elif diff > -5:
+            label = "roughly fair"
+        elif diff > -15:
+            label = "toward stop"
+        else:
+            label = "strongly toward stop"
+    if neither_pct > 70.0:
+        return ("most replays resolve neither way by close - neither "
+                "%.1f%%, so the target/stop odds are small either way "
+                "(%s); %s%s. Judge the plan mainly on the neither "
+                "outcome and average R, not on the resolved minority "
+                "alone" % (neither_pct, math_bits, conditional,
+                           breakeven_bit))
+    if label is None:
+        return "%s; %s" % (math_bits, conditional)
+    return ("%s - %s; %s%s" % (label, math_bits, conditional,
+                                breakeven_bit))
+
+
 def verdict(target_first, stop_first, r_multiple):
-    """One honest line. Compares the target-first share of resolved
-    replays against the breakeven share for this reward:risk."""
+    """Backwards-compatible wrapper taking resolved counts. Prefer
+    verdict_text with all three percentages: counts alone cannot see
+    a dominant neither outcome."""
     resolved = target_first + stop_first
     if resolved == 0:
-        return "unresolved - almost no replay reached either level, so there is nothing to judge"
-    share = target_first / resolved
-    breakeven = 1.0 / (1.0 + r_multiple)
-    diff = share - breakeven
-    if diff >= 0.15:
-        label = "strongly toward target"
-    elif diff >= 0.05:
-        label = "toward target"
-    elif diff > -0.05:
-        label = "roughly fair"
-    elif diff > -0.15:
-        label = "toward stop"
-    else:
-        label = "strongly toward stop"
-    return ("%s - target printed first in %.1f%% of resolved replays, "
-            "breakeven for %.2fR is %.1f%%" % (label, share * 100, r_multiple, breakeven * 100))
+        return verdict_text(0.0, 0.0, 100.0, r_multiple)
+    return verdict_text(target_first / resolved * 100.0,
+                        stop_first / resolved * 100.0, 0.0, r_multiple)
 
 
 # --------------------------------------------------------------------------
@@ -383,7 +428,8 @@ def cmd_run(args):
     except ValueError as exc:
         return fail(str(exc))
     hist = history(sessions, stop_pct, r_multiple, flat_minutes)
-    line = verdict(mc["_target_count"], mc["_stop_count"], r_multiple)
+    line = verdict_text(mc["target_first_pct"], mc["stop_first_pct"],
+                        mc["neither_pct"], r_multiple)
 
     if args.json:
         report = {

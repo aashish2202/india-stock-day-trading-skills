@@ -51,8 +51,12 @@ orb     Intraday opening-range breakout scan on 5-minute bars (range=5d,
 
 Both modes print hits grouped by setup and write trader-in/watchlist.json in
 the current working directory (use --no-write to skip, --json to also print
-the JSON). Exit code 0 when at least one hit was found, 1 when none were
-found or the scan could not run.
+the JSON). The daily scan also prints a diagnostics table for non-hit
+symbols (price, RSI14, % vs the 20-day average, last volume vs the 20-day
+average) and names each liquidity-filtered symbol with its reason. Exit
+code 0 for a completed scan, hits or not (no hits / no ORB triggers is a
+normal outcome); nonzero only for real errors (bad arguments, or every
+symbol failing to fetch).
 
 A scan is a list of charts that match a rule, not a list of stocks to buy.
 Most day traders lose money; a setup is not a prediction.
@@ -272,23 +276,39 @@ def _at(values, index):
 # --------------------------------------------------------------------------
 
 def evaluate_daily(symbol, bars, min_price, min_volume):
-    """Return (hits, skip_reason). Hits are dicts ready for JSON output."""
+    """Return (hits, skip_reason, diagnostics).
+
+    Hits are dicts ready for JSON output. Diagnostics (price, RSI14, % vs
+    the 20-day average, last volume vs the 20-day average) are computed
+    from the same fetched bars before the liquidity filter, so non-hit
+    and filtered symbols can still be reported; None if too few bars.
+    """
     if len(bars) < 35:
-        return [], "only %d daily bars" % len(bars)
+        return [], "only %d daily bars" % len(bars), None
     closes = [b["close"] for b in bars]
     volumes = [b["volume"] for b in bars]
     price = closes[-1]
     avg_volume = mean(volumes[-20:])
-    if price < min_price:
-        return [], "price Rs %.2f below Rs %.2f floor" % (price, min_price)
-    if avg_volume is None or avg_volume < min_volume:
-        return [], "avg volume %.0f below %d floor" % (avg_volume or 0, min_volume)
-
-    date = bars[-1]["time"].date().isoformat()
     ma20 = mean(closes[-20:])
-    prev_ma20 = mean(closes[-21:-1])
     rsi_values = rsi_series(closes, 14)
     rsi_now = rsi_values[-1]
+    diagnostics = {
+        "symbol": plain_symbol(symbol),
+        "price": round(price, 2),
+        "rsi14": round(rsi_now, 1) if rsi_now is not None else None,
+        "vs_ma20_pct": round((price / ma20 - 1) * 100, 2) if ma20 else None,
+        "volume_x_20d": (round(volumes[-1] / avg_volume, 2)
+                         if avg_volume else None),
+    }
+    if price < min_price:
+        return [], "price Rs %.2f below floor Rs %.2f" % (
+            price, min_price), diagnostics
+    if avg_volume is None or avg_volume < min_volume:
+        return [], "20d avg volume %s below floor %s" % (
+            format(avg_volume or 0, ",.0f"), format(min_volume, ",d")), diagnostics
+
+    date = bars[-1]["time"].date().isoformat()
+    prev_ma20 = mean(closes[-21:-1])
     rsi_prev = rsi_values[-2] if len(rsi_values) > 1 else None
     base = {
         "symbol": plain_symbol(symbol),
@@ -325,7 +345,7 @@ def evaluate_daily(symbol, bars, min_price, min_volume):
     if flag:
         hits.append(dict(base, setup="bull_flag", **flag))
 
-    return hits, None
+    return hits, None, diagnostics
 
 
 def _bull_flag(closes, ma20):
@@ -453,11 +473,15 @@ def resolve_symbols(args):
 
 def run_daily(args, now):
     symbols = resolve_symbols(args)
+    if not symbols:
+        print("error: no symbols to scan (check --symbols/--limit)",
+              file=sys.stderr)
+        return 2
     print("Daily scan (closes, ~3 months) - %d symbols - %s IST"
           % (len(symbols), now.strftime("%a %Y-%m-%d %H:%M")))
     print("Floors: price >= Rs %.2f, 20-day avg volume >= %d"
           % (args.min_price, args.min_volume))
-    hits, failed, skipped = [], [], 0
+    hits, failed, filtered, non_hits = [], [], [], []
     for i, symbol in enumerate(symbols):
         if i:
             time.sleep(PAUSE_SECONDS)
@@ -466,29 +490,44 @@ def run_daily(args, now):
         except Exception as exc:  # one bad symbol must not kill the scan
             failed.append("%s (%s)" % (plain_symbol(symbol), exc))
             continue
-        found, reason = evaluate_daily(symbol, bars, args.min_price, args.min_volume)
+        found, reason, diagnostics = evaluate_daily(
+            symbol, bars, args.min_price, args.min_volume)
         if reason:
-            skipped += 1
+            filtered.append("filtered: %s %s" % (plain_symbol(symbol), reason))
+        elif not found and diagnostics:
+            non_hits.append(diagnostics)
         hits.extend(found)
     print("Fetched %d of %d charts; %d failed, %d filtered out by liquidity."
-          % (len(symbols) - len(failed), len(symbols), len(failed), skipped))
+          % (len(symbols) - len(failed), len(symbols), len(failed),
+             len(filtered)))
     if failed:
         print("Failed: " + "; ".join(failed))
-    print_hits(hits)
+    if len(failed) == len(symbols):
+        print("error: every symbol failed to fetch; scan could not run.")
+    else:
+        print_hits(hits)
+    print_diagnostics(non_hits, filtered)
     payload = {
         "mode": "daily",
         "as_of_ist": now.strftime("%Y-%m-%d %H:%M IST"),
         "universe": "symbols flag" if args.symbols else "built-in Nifty 50 (approximate)",
         "scanned": len(symbols),
         "failed": len(failed),
+        "filtered": filtered,
+        "diagnostics": non_hits,
         "hits": hits,
     }
     finish(args, payload, hits)
-    return 0 if hits else 1
+    # No hits is a normal outcome (exit 0); every fetch failing is not.
+    return 1 if len(failed) == len(symbols) else 0
 
 
 def run_orb(args, now):
     symbols = resolve_symbols(args)
+    if not symbols:
+        print("error: no symbols to scan (check --symbols/--limit)",
+              file=sys.stderr)
+        return 2
     is_open, reason = market_status(now)
     print("Opening-range breakout scan (5-min bars, %d-min range) - %d symbols - %s IST"
           % (args.or_minutes, len(symbols), now.strftime("%a %Y-%m-%d %H:%M")))
@@ -518,7 +557,10 @@ def run_orb(args, now):
           % (len(symbols) - len(failed), len(symbols), len(failed)))
     if failed:
         print("Failed: " + "; ".join(failed))
-    print_hits(hits)
+    if len(failed) == len(symbols):
+        print("error: every symbol failed to fetch; scan could not run.")
+    else:
+        print_hits(hits)
     if not hits and notes:
         for note in notes:
             print("  no hit - " + note)
@@ -533,7 +575,27 @@ def run_orb(args, now):
         "hits": hits,
     }
     finish(args, payload, hits)
-    return 0 if hits else 1
+    # No triggers is a normal outcome (exit 0); every fetch failing is not.
+    return 1 if len(failed) == len(symbols) else 0
+
+
+def print_diagnostics(non_hits, filtered):
+    """Non-hit table plus named liquidity-filtered symbols (daily mode)."""
+    for line in filtered:
+        print(line)
+    if not non_hits:
+        return
+    print("\nNon-hit diagnostics (last close):")
+    print("  %-12s %10s %6s %9s %11s"
+          % ("Symbol", "Price Rs", "RSI14", "vs 20DMA", "Vol vs 20d"))
+    for d in non_hits:
+        rsi = "%.1f" % d["rsi14"] if d["rsi14"] is not None else "n/a"
+        vs = ("%+.2f%%" % d["vs_ma20_pct"]
+              if d["vs_ma20_pct"] is not None else "n/a")
+        vol = ("%.2fx" % d["volume_x_20d"]
+               if d["volume_x_20d"] is not None else "n/a")
+        print("  %-12s %10.2f %6s %9s %11s"
+              % (d["symbol"], d["price"], rsi, vs, vol))
 
 
 def print_hits(hits):
@@ -608,6 +670,12 @@ def main(argv=None):
             p.add_argument("--or-minutes", type=int, default=15,
                            help="opening range length in minutes (default 15)")
     args = parser.parse_args(argv)
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be at least 1")
+    if args.min_price < 0 or args.min_volume < 0:
+        parser.error("--min-price and --min-volume must not be negative")
+    if args.mode == "orb" and args.or_minutes < 1:
+        parser.error("--or-minutes must be at least 1")
     now = datetime.datetime.now(IST)
     if args.mode == "daily":
         return run_daily(args, now)

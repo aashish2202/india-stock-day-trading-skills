@@ -23,6 +23,8 @@ def load(folder, filename):
 scan = load("india-scanner", "scan.py")
 size = load("india-budget", "size.py")
 exit_plan = load("india-exit", "exit.py")
+facts = load("india-analyst", "facts.py")
+timemachine = load("india-timemachine", "timemachine.py")
 
 
 class TestRsi(unittest.TestCase):
@@ -84,6 +86,58 @@ class TestTickRounding(unittest.TestCase):
         self.assertEqual(exit_plan.yahoo_symbol("RELIANCE"), "RELIANCE.NS")
         self.assertEqual(exit_plan.yahoo_symbol("RELIANCE.BO"), "RELIANCE.BO")
         self.assertEqual(scan.yahoo_symbol("SBIN"), "SBIN.NS")
+
+    def test_rounding_note(self):
+        self.assertEqual(exit_plan.rounding_note("entry", 31.12, 31.10),
+                         "note: entry 31.12 rounded to tick 31.10")
+        self.assertIsNone(exit_plan.rounding_note("entry", 31.10, 31.10))
+
+
+class TestDeliveryCharges(unittest.TestCase):
+    def test_delivery_stt_both_sides(self):
+        charges = size.estimate_charges(169, 73.95, 73.95, delivery=True)
+        # STT 0.1% of ~Rs 12,498 each side.
+        self.assertAlmostEqual(charges["stt_buy"], 12.50, delta=0.02)
+        self.assertAlmostEqual(charges["stt_sell"], 12.50, delta=0.02)
+        intraday = size.estimate_charges(169, 73.95, 73.95)
+        self.assertEqual(intraday["stt_buy"], 0.0)
+        self.assertGreater(charges["total"], intraday["total"])
+
+
+class TestStalenessWarnings(unittest.TestCase):
+    def q(self, period_end, net=100.0):
+        return {"period_end": period_end, "net_income_inr": net}
+
+    def test_stale_quarters_warn(self):
+        quarters = [self.q("2021-06-30", None), self.q("2019-06-30")]
+        warnings = facts.staleness_warnings(quarters, "2026-12-13")
+        self.assertTrue(any("STALE" in w for w in warnings))
+        self.assertTrue(any("MISSING" in w for w in warnings))
+        self.assertTrue(any("n/a" in w for w in warnings))
+
+    def test_fresh_quarters_quiet(self):
+        quarters = [self.q("2026-09-30"), self.q("2026-06-30"),
+                    self.q("2026-03-31"), self.q("2025-12-31")]
+        self.assertEqual(facts.staleness_warnings(quarters, "2026-12-13"), [])
+
+    def test_missing_quarter_warns(self):
+        quarters = [self.q("2026-09-30"), self.q("2026-03-31")]
+        warnings = facts.staleness_warnings(quarters, "2026-12-13")
+        self.assertTrue(any("MISSING" in w for w in warnings))
+        self.assertFalse(any("STALE" in w for w in warnings))
+
+
+class TestVerdictText(unittest.TestCase):
+    def test_neither_dominant_framing(self):
+        text = timemachine.verdict_text(0.0, 4.0, 96.0, 2.0)
+        self.assertIn("most replays resolve neither way", text)
+        self.assertNotIn("strongly toward stop", text)
+        self.assertIn("96.0%", text)
+
+    def test_resolved_led_keeps_label_and_math(self):
+        text = timemachine.verdict_text(10.0, 40.0, 50.0, 2.0)
+        self.assertIn("toward stop", text)
+        self.assertIn("neither 50.0%", text)
 
 
 if __name__ == "__main__":
